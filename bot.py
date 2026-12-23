@@ -4,17 +4,19 @@ from discord.ext import commands
 
 # ========= الإعدادات =========
 PREFIX = ""                 # بدون بريفكس: تكتب "حذف" مباشرة
-COLOR = 0x8B5CF6
+COLOR = 0xD4AF37            # ذهبي مثل صور التكتات
 STAFF_ROLE = 1496173614435668090    # مسؤل التكت
-TICKET_PANEL = 1584231237520720143  # روم فتح التكت
-LOG_CHANNEL = 1584239511121166468   # روم اللوق
-APPLY_CHANNEL = 1584233198890655824 # روم التقديمات
+TICKET_PANEL = 1585040203280818358  # روم لوحة التكت
+LOG_CHANNEL = 0    # يضاف آيدي روم اللوق لاحقاً
+APPLY_CHANNEL = 0  # يضاف آيدي روم التقديمات لاحقاً
 HIDDEN_FILE = "hidden_tickets.json"
-TICKET_CATEGORY_ID = 1584227134958735380
+TICKET_CATEGORY_ID = 1585038856137343156  # كاتيجوري التذاكر
 OWNER_ROLE = 1565131318252150985
-VERIFY_ROLE = 1566025789336457216
+VERIFY_ROLE = 1498749348861841610    # رتبة التوثيق
+COMPLAINT_ROLES = (1516474945922662581, 1497835132898513036, 1495144943717449879)  # رتب الشكوى
 COUNTER_FILE = "tickets_data.json"
 POINTS_FILE = "staff_points.json"
+ACCEPTED_FILE = "accepted_applicants.json"
 CLAIM_PREFIX = " claimed:"
 
 # ========= الردود =========
@@ -23,7 +25,6 @@ class R:
     NO_PERM = "ما عندك صلاحية."
     CLOSING = "🔒 جاري قفل التذكرة..."
     HAS_TICKET = "عندك تذكرة مفتوحة: {c}"
-    TICKET_HELLO = "أهلًا {u}، اكتب طلبك وبيرد عليك الفريق."
     OPENED = "✅ انفتحت تذكرتك: {c}"
     NO_TRANSCRIPT = "ما قدرت أحفظ النسخة، لهذا ما حذفت التذكرة. تأكد من روم اللوق."
     NO_MEMBER = "منشن العضو أو رد على رسالته."
@@ -41,15 +42,30 @@ SECTIONS = {
     "rank": ("تقديم إدارة", "<a:823809824277266442:968074277922426910>"),
 }
 
+PANEL_ORDER = ("rank", "support", "female", "person")
+PANEL_DESC = {
+    "rank": "تكت مخصصة للانضمام لطاقم الإدارة (فقط)",
+    "support": "تكت مخصصة للاستفسارات والأسئلة",
+    "female": "تكت مخصصة لتوثيق البنات (فويس)",
+    "person": "تكت مخصصة لتقديم شكوى على شخص",
+}
 SECTION_ROLES = {
     "female": (VERIFY_ROLE,),
     "support": (STAFF_ROLE,),
-    "person": (STAFF_ROLE,),
+    "person": COMPLAINT_ROLES,
     "rank": (STAFF_ROLE, OWNER_ROLE),
 }
 
 HELP_TEXT = ("__تفضل، معاك الدعم الفني لعائلة يونان، كيف نقدر نساعدك؟__ "
              "<:__:1474324466329718886>")
+ACCEPT_TEXT = (
+    "*<a:823809824277266442:968074277922426910> مرحبا يا عضونا العزيز "
+    "<a:823809824277266442:968074277922426910>*\n"
+    "نشكرك على اهتمامك ورغبتك في الانضمام إلى الطاقم الإداري، وبعد مراجعة تقديمك وتقييمه، "
+    "يسعدنا إعلامك بأنه تم قبول طلبك، وأهلاً بيك معانا في الإدارة <:emoji_40:962989838137700352>\n\n"
+    "<a:812674845451092020:968074344007893002> *YONAN FAMILY* "
+    "<a:812674845451092020:968074344007893002>"
+)
 REJECT_TEXT = (
     "### __<a:823809824277266442:968074277922426910> مرحبا يا عضونا العزيز "
     "<a:823809824277266442:968074277922426910>__\n"
@@ -58,6 +74,25 @@ REJECT_TEXT = (
     "### <a:812674845451092020:968074344007893002> __YONAN FAMILY__ "
     "<a:812674845451092020:968074344007893002>")
 WAITING = "في الانتظار"
+LED = "<a:lineled:1514163175719964773>"
+EM_TITLE = "<:__:1474322713480003634>"
+EM_HELLO = "<a:823809824277266442:968074277922426910>"
+EM_HINT = "<:__:1474324466329718886>"
+EM_L = "<a:emoji_181:1512762257627418806>"   # إيموجي القسم (قبل)
+EM_R = "<a:emoji_180:1512762226249957377>"   # إيموجي القسم (بعد)
+CLAIM_LINE = f"◈ {EM_L} المستلم {EM_R} ⟫ "
+CLAIM_LINE_F = f"◈ {EM_L} المستلمة {EM_R} ⟫ "     # توثيق البنات
+OWNER_LABEL = {"female": "صاحبة التذكرة"}
+STATUS_OPEN = "◈ الحالة ⟫ مفتوحة"
+STATUS_CLAIMED = "◈ الحالة ⟫ قيد المعالجة"
+TOP_LINE = f"❖❖ {LED}{LED}  ❖ YONAN FAMILY ❖ {LED}{LED}  ❖ ❖"
+BOTTOM_LINE = f"❖ {LED * 13}   ❖"
+TICKET_HINTS = {
+    "support": "اكتب طلبك بالتفصيل، وفريقنا سيتولى أمرك.",
+    "person": "نأخذ شكواك بجدية، لو عندك دليل ابعته هنا، صور أو تسجيل.",
+    "female": "استني وحدة من فريق التوثيق، وبتشرحلك الخطوات هنا.",
+    "rank": "الإدارة بتتواصل معاك هنا، خليك قريب.",
+}
 
 # ========= دوال مساعدة =========
 def is_boss(member):
@@ -97,6 +132,25 @@ def add_point(user_id):
 
 def get_points(user_id):
     return int(load_points().get(str(user_id), 0))
+
+def load_accepted():
+    try:
+        with open(ACCEPTED_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+            return set(str(x) for x in data) if isinstance(data, list) else set()
+    except (FileNotFoundError, ValueError):
+        return set()
+
+def mark_accepted(user_id):
+    accepted = load_accepted()
+    accepted.add(str(user_id))
+    tmp = ACCEPTED_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(sorted(accepted), f, ensure_ascii=False, indent=2)
+    os.replace(tmp, ACCEPTED_FILE)
+
+def is_accepted(user_id):
+    return str(user_id) in load_accepted()
 
 def claimed_by(ch):
     match = re.search(r"claimed:(\d+)", getattr(ch, "topic", None) or "")
@@ -215,7 +269,8 @@ class ApplyDecide(ApplyView):
     @discord.ui.button(label="قبول", emoji="✅", style=discord.ButtonStyle.success,
                        custom_id="apply:accept")
     async def accept(self, i, button):
-        await i.response.send_modal(AcceptModal(self.cog, i.message))
+        await i.response.defer(ephemeral=True)
+        await self.cog.decide(i, i.message.id, ACCEPT_TEXT, "✅ تم القبول")
 
     @discord.ui.button(label="رفض", emoji="❌", style=discord.ButtonStyle.danger,
                        custom_id="apply:reject")
@@ -223,31 +278,21 @@ class ApplyDecide(ApplyView):
         await i.response.defer(ephemeral=True)
         await self.cog.decide(i, i.message.id, REJECT_TEXT, "❌ تم الرفض")
 
-class AcceptModal(discord.ui.Modal, title="قبول التقديم"):
-    text = discord.ui.TextInput(label="الكلام اللي يوصل للعضو",
-                                style=discord.TextStyle.paragraph, max_length=2000)
-
-    def __init__(self, cog, message):
-        super().__init__()
-        self.cog, self.message = cog, message
-
-    async def on_submit(self, i):
-        await i.response.defer(ephemeral=True)
-        await self.cog.decide(i, self.message.id, self.text.value, "✅ تم القبول")
-
 class Panel(discord.ui.View):
     def __init__(self, cog):
         super().__init__(timeout=None)
         select = discord.ui.Select(
-            custom_id="nova:open", placeholder="اختر خيار التذكرة",
-            options=[discord.SelectOption(label=n, value=k, emoji=em)
-                     for k, (n, em) in SECTIONS.items()])
+            custom_id="nova:open", placeholder="يرجى اختيار القسم المناسب",
+            options=[discord.SelectOption(label=SECTIONS[k][0], value=k,
+                                          emoji=SECTIONS[k][1], description=PANEL_DESC[k])
+                     for k in PANEL_ORDER])
 
         async def chosen(i):
             key = select.values[0]
             if key == "rank":
-                await i.response.send_modal(ApplyModal(cog))
-                return await i.message.edit(view=Panel(cog))
+                if not is_accepted(i.user.id):
+                    await i.response.send_modal(ApplyModal(cog))
+                    return await i.message.edit(view=Panel(cog))
             if key == "person":
                 await i.response.send_modal(ComplaintModal(cog))
                 return await i.message.edit(view=Panel(cog))
@@ -276,34 +321,71 @@ class Controls(discord.ui.View):
     def __init__(self, cog):
         super().__init__(timeout=None)
         self.cog = cog
+        self.menu = discord.ui.Select(
+            custom_id="nova:menu", placeholder="⚙️ إدارة وأوامر التذكرة",
+            options=[
+                discord.SelectOption(label="استلام التذكرة", value="claim", emoji="💼",
+                                     description="تولّى الرد على صاحب التذكرة"),
+                discord.SelectOption(label="أوامر التذكرة", value="options", emoji="⚙️",
+                                     description="شرح كل أمر وكيف تكتبه"),
+                discord.SelectOption(label="قفل التذكرة", value="close", emoji="🔒",
+                                     description="حفظ نسخة وحذف التذكرة"),
+            ])
+        self.menu.callback = self.chosen
+        self.add_item(self.menu)
+
+    async def chosen(self, i):
+        action = {"claim": self.claim, "options": self.options, "close": self.close}
+        await action[self.menu.values[0]](i)
+
+    async def reset(self, i):
+        # ترجع القائمة فاضية بعد كل اختيار
+        try:
+            await i.message.edit(view=Controls(self.cog))
+        except discord.HTTPException:
+            pass
 
     async def interaction_check(self, i):
         if is_staff(i.user, i.channel):
             return True
         await i.response.send_message(R.NO_PERM, ephemeral=True)
+        await self.reset(i)
         return False
 
-    @discord.ui.button(label="استلام التذكرة", emoji="💼", custom_id="nova:claim")
-    async def claim(self, i, button):
+    async def claim(self, i):
+        await i.response.defer(ephemeral=True, thinking=True)
+        await self.reset(i)
         async with self.cog.lock:
             ch = i.channel
-            already = claimed_by(ch)
+            already = self.cog.claims.get(ch.id) or claimed_by(ch)
             if already is not None:
                 who = ch.guild.get_member(already)
-                return await i.response.send_message(
+                return await i.followup.send(
                     f"التذكرة مستلمة بالفعل بواسطة {who.mention if who else f'<@{already}>'}.",
                     ephemeral=True)
             topic = ch.topic or ""
             await ch.edit(topic=f"{topic}{CLAIM_PREFIX}{i.user.id}")
+            self.cog.claims[ch.id] = i.user.id
             msg = await ch.fetch_message(i.message.id)
             embeds = list(msg.embeds)
             if embeds:
                 card = embeds[-1]
                 card.description = (card.description or "").replace(
-                    "🛡️ المستلم: في الانتظار", f"🛡️ المستلم: {i.user.mention}")
-                await msg.edit(embeds=embeds)
+                    f"{CLAIM_LINE}{WAITING}", f"{CLAIM_LINE}{i.user.mention}"
+                ).replace(
+                    f"{CLAIM_LINE_F}{WAITING}", f"{CLAIM_LINE_F}{i.user.mention}"
+                ).replace(STATUS_OPEN, STATUS_CLAIMED)
+                extra = {}
+                if card.image.url:
+                    # نعيد ربط الصورة بالـ Embed حتى لا تظهر مرتين بعد التعديل
+                    name = card.image.url.split("?")[0].rsplit("/", 1)[-1]
+                    _, file = picture(os.path.splitext(name)[0])
+                    if file:
+                        card.set_image(url=f"attachment://{file.filename}")
+                        extra["attachments"] = [file]
+                await msg.edit(embeds=embeds, **extra)
             points = add_point(i.user.id)
-        await i.response.send_message(
+        await i.followup.send(
             f"👁️ تم اكتساب نقطة بنجاح! مجموع نقاطك: **{points}**", ephemeral=True)
         await asyncio.sleep(5)
         try:
@@ -311,25 +393,33 @@ class Controls(discord.ui.View):
         except discord.HTTPException:
             pass
 
-    @discord.ui.button(label="خيارات التذكرة", emoji="🗃️", custom_id="nova:options")
-    async def options(self, i, button):
-        e = discord.Embed(title="✦ YONAN FAMILY ・ خيارات التذكرة ✦", color=COLOR, description=(
-            "اكتب الأمر هنا في التذكرة 👇\n\n"
-            "➕ `add @عضو`\n➖ `remove @عضو`\n✏️ `name الاسم-الجديد`\n"
-            "🔔 `call`\n🗑️ `delete`\n💬 `help`\n🙈 `hide` / `unhide`"))
-        e.set_footer(text="YONAN FAMILY")
+    async def options(self, i):
+        e = discord.Embed(title="⚙️ أوامر التذكرة", color=COLOR, description=(
+            "اكتب الأمر **هنا داخل التذكرة** وابعته كرسالة عادية.\n\n"
+            "**للإدارة المسؤولة عن التذكرة**\n"
+            "➕ `add @عضو` ・ تضيف عضو للتذكرة\n"
+            "➖ `remove @عضو` ・ تطلع عضو منها\n"
+            "✏️ `name الاسم-الجديد` ・ تغير اسم التذكرة\n"
+            "🔔 `call` ・ تنادي صاحب التذكرة في الخاص\n"
+            "💬 `help` ・ رسالة ترحيب الدعم الفني\n"
+            "🗑️ `delete` ・ تحفظ نسخة وتحذف التذكرة\n\n"
+            "**للأدمن فقط**\n"
+            "🙈 `hide` ・ تخفي التذكرة\n"
+            "👁️ `unhide` ・ ترجعها"))
+        e.set_footer(text="YONAN FAMILY ・ بدل @عضو منشن الشخص نفسه")
         await i.response.send_message(embed=e, ephemeral=True)
+        await self.reset(i)
 
-    @discord.ui.button(label="قفل", emoji="🔒", style=discord.ButtonStyle.danger,
-                       custom_id="nova:close")
-    async def close(self, i, button):
+    async def close(self, i):
         await i.response.send_message("متأكد تبي تقفل التذكرة؟",
                                       view=Confirm(self.cog), ephemeral=True)
+        await self.reset(i)
 
 # ========= نظام التذاكر =========
 class Tickets(commands.Cog):
     def __init__(self, bot):
         self.bot, self.lock, self.closing = bot, asyncio.Lock(), set()
+        self.claims = {}
 
     async def log(self, title, text, data=None):
         ch = self.bot.get_channel(LOG_CHANNEL)
@@ -354,11 +444,31 @@ class Tickets(commands.Cog):
             e = msg.embeds[0]
             uid = int(e.footer.text.split(":")[1])
             note = "وصلت الرسالة للعضو."
+            ticket_url = (f"https://discord.com/channels/{i.guild.id}/{TICKET_PANEL}"
+                          if TICKET_PANEL else None)
             try:
                 member = i.guild.get_member(uid) or await i.guild.fetch_member(uid)
-                await member.send(text)
+                dm_text = text
+                if result == "✅ تم القبول" and ticket_url:
+                    dm_text += f"\n\n🎫 **رابط فتح تكت التقديم:**\n{ticket_url}\n\nاضغط الرابط وافتح تكت التقديم؛ بما إنك مقبول مش حتحتاج تعبي البيانات من جديد."
+                elif result == "✅ تم القبول":
+                    dm_text += "\n\n🎫 بنوصلك رابط تكت التقديم أول ما نجهزوا روم التكت."
+                await member.send(dm_text)
             except discord.HTTPException:
-                note = "⚠️ الرسالة ما وصلت (العضو قافل الخاص أو طلع من السيرفر)."
+                note = "⚠️ الخاص مقفول أو العضو غير متاح؛ تم إرسال رابط التكت في روم التقديمات."
+                if result == "✅ تم القبول":
+                    apply_ch = i.guild.get_channel(APPLY_CHANNEL)
+                    if apply_ch:
+                        try:
+                            fallback = (f"هذا رابط فتح تكت التقديم: {ticket_url}" if ticket_url
+                                        else "بنوصلك رابط التكت بعد تجهيز الروم.")
+                            await apply_ch.send(
+                                f"<@{uid}> تم قبولك! {fallback}",
+                                allowed_mentions=discord.AllowedMentions(users=True))
+                        except discord.HTTPException:
+                            pass
+            if result == "✅ تم القبول":
+                mark_accepted(uid)
             e.add_field(name="النتيجة", value=f"{result} بواسطة {i.user.mention}", inline=False)
             await msg.edit(embed=e, view=None)
         await i.followup.send(note, ephemeral=True)
@@ -386,19 +496,38 @@ class Tickets(commands.Cog):
             num = next_number(cat)
             ch = await g.create_text_channel(f"🎫・{num}", category=cat, overwrites=perms,
                                              topic=f"owner:{i.user.id} type:{key}")
-        card = discord.Embed(title=f"✦ YONAN FAMILY ・ {title} ✦", color=COLOR, description=(
-            f"{R.TICKET_HELLO.format(u=i.user.mention)}\n──────────\n"
-            f"🎫 رقم التذكرة: **{num}**\n👤 صاحب التذكرة: {i.user.mention}\n"
-            f"🛡️ المستلم: في الانتظار"))
-        for name, value in answers:
-            if value:
-                card.add_field(name=name, value=value, inline=False)
-        # نفس صورة هوية السيرفر الموجودة في لوحة التذاكر
-        pic, file = picture("panel")
+        female = key == "female"
+        owner_label = OWNER_LABEL.get(key, "صاحب التذكرة")
+        claim_line = CLAIM_LINE_F if female else CLAIM_LINE
+        extra_lines = "".join(
+            f"◈ {name} ⟫ {' '.join(str(value).split())}\n"
+            for name, value in answers if value)
+        if extra_lines:
+            extra_lines = f"\n{extra_lines}"
+        card = discord.Embed(
+            color=COLOR, timestamp=discord.utils.utcnow(),
+            description=(
+                f"{TOP_LINE}\n"
+                f"\u2003\u2003\u2003\u2003{title}{EM_TITLE}\n\n"
+                f"أهلاً بك{EM_HELLO}  {i.user.mention}\n"
+                f"{TICKET_HINTS[key]}{EM_HINT}\n\n"
+                f"◈ رقم التذكرة ⟫ #{num}\n"
+                f"◈ {EM_L} القسم {EM_R} ⟫ {title}\n"
+                f"◈ {EM_L} {owner_label} {EM_R} ⟫ {i.user.mention}\n"
+                f"{claim_line}{WAITING}\n"
+                f"{STATUS_OPEN}\n"
+                f"{extra_lines}\n"
+                f"{BOTTOM_LINE}"))
+        card.set_footer(text="YONAN FAMILY ・ نظام التذاكر")
+        # دمج الصورة داخل نفس Embed التذكرة حتى لا تتكرر عند تعديلها وقت الاستلام
+        image_key = {"support": "support", "person": "complaint", "female": "verification", "rank": "panel"}.get(key, "panel")
+        pic, file = picture(image_key)
+        if pic and file:
+            card.set_image(url=f"attachment://{file.filename}")
         extra = {"file": file} if file else {}
         try:
             await ch.send(f"{i.user.mention} ✦ {' '.join(r.mention for r in roles)}",
-                          embeds=[pic, card] if pic else [card], view=Controls(self),
+                          embed=card, view=Controls(self),
                           allowed_mentions=discord.AllowedMentions(users=True, roles=True),
                           **extra)
         except discord.HTTPException:
