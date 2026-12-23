@@ -58,8 +58,8 @@ SECTION_ROLES = {
     "rank": (APPLY_ROLE,),
 }
 
-HELP_TEXT = ("__تفضل، معاك الدعم الفني لعائلة يونان، كيف نقدر نساعدك؟__ "
-             "<:__:1474324466329718886>")
+HELP_TEXT = ("__تفضل معك الدعم الفني لعائلة يونان كيف نقدر نساعدك؟"
+             "<a:pp341:816340976250650695>__")
 ACCEPT_TEXT = (
     "*<a:823809824277266442:968074277922426910> مرحبا يا عضونا العزيز "
     "<a:823809824277266442:968074277922426910>*\n"
@@ -408,7 +408,7 @@ class Controls(discord.ui.View):
             f"{R_}➖ تطلع عضو منها\n`ازالة @user`\n"
             f"{R_}✏️ تغير اسم التذكرة\n`name new-name`\n"
             f"{R_}🔔 تنادي صاحب التذكرة في الخاص\n`نداء`\n"
-            f"{R_}💬 رسالة ترحيب الدعم الفني\n`مساعدة`\n"
+            f"{R_}💬 رسالة ترحيب الدعم الفني\n`تفضل`\n"
             f"{R_}🗑️ تحفظ نسخة وتحذف التذكرة\n`delete`"))
         e.set_footer(text="YONAN FAMILY ・ مكان user منشن الشخص نفسه")
         await i.response.send_message(embed=e, ephemeral=True)
@@ -669,13 +669,11 @@ class Tickets(commands.Cog):
         except discord.Forbidden:
             await ctx.send(f"{m.mention} {msg}")
 
-    @commands.command(name="مساعدة", aliases=["help"])
+    @commands.command(name="تفضل", aliases=["مساعدة", "help"])
     async def help_reply(self, ctx):
         if (is_staff(ctx.author, ctx.channel)
                 or any(r.id == STAFF_ROLE for r in ctx.author.roles)):
             await ctx.send(HELP_TEXT)
-        else:
-            await ctx.reply(R.NO_PERM)
 
 # ========= تشغيل البوت =========
 class Bot(commands.Bot):
