@@ -5,15 +5,15 @@ from discord.ext import commands
 # ========= الإعدادات =========
 PREFIX = ""                 # بدون بريفكس: تكتب "حذف" مباشرة
 COLOR = 0xD4AF37            # ذهبي مثل صور التكتات
-STAFF_ROLE = 1496173614435668090    # مسؤل التكت
+STAFF_ROLE = 1585330836809457706    # رتبة الدعم الفني
 TICKET_PANEL = 1585040203280818358  # روم لوحة التكت
 LOG_CHANNEL = 1585403732718256259   # روم حفظ التكتات (الترانسكربت)
-APPLY_CHANNEL = 1585181833862193172  # روم تقديم الإدارة (طلبات القبول والرفض)
+APPLY_CHANNEL = 1585417375598248026  # روم تقديم الإدارة (طلبات القبول والرفض)
 HIDDEN_FILE = "hidden_tickets.json"
 TICKET_CATEGORY_ID = 1585038856137343156  # كاتيجوري التذاكر
-OWNER_ROLE = 1565131318252150985
-VERIFY_ROLE = 1498749348861841610    # رتبة التوثيق
-COMPLAINT_ROLES = (1516474945922662581, 1497835132898513036, 1495144943717449879)  # رتب الشكوى
+APPLY_ROLE = 1497617804277579866    # رتبة تقديم الإدارة: تتمنشن وتقبل وترفض
+VERIFY_ROLE = 1585415062015705109    # رتبة التوثيق
+COMPLAINT_ROLES = (1497835132898513036, 1495178435465707530, 1497581693266169916)  # رتب الشكوى
 COUNTER_FILE = "tickets_data.json"
 POINTS_FILE = "staff_points.json"
 ACCEPTED_FILE = "accepted_applicants.json"
@@ -55,7 +55,7 @@ SECTION_ROLES = {
     "female": (VERIFY_ROLE,),
     "support": (STAFF_ROLE,),
     "person": COMPLAINT_ROLES,
-    "rank": (STAFF_ROLE, OWNER_ROLE),
+    "rank": (APPLY_ROLE,),
 }
 
 HELP_TEXT = ("__تفضل، معاك الدعم الفني لعائلة يونان، كيف نقدر نساعدك؟__ "
@@ -244,7 +244,10 @@ class ApplyModal(discord.ui.Modal, title="تقديم إدارة"):
             e.add_field(name=label, value=box.value, inline=False)
         e.set_footer(text=f"id:{i.user.id}")
         try:
-            await ch.send(embed=e, view=ApplyDecide(self.cog))
+            pings = " ".join(f"<@&{r}>" for r in role_ids("rank"))
+            await ch.send(content=f"{pings} تقديم إدارة جديد 📋", embed=e,
+                          view=ApplyDecide(self.cog),
+                          allowed_mentions=discord.AllowedMentions(roles=True))
         except discord.HTTPException as x:
             print("apply:", x)
             return await i.followup.send(fail, ephemeral=True)
