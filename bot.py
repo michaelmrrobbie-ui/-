@@ -9,7 +9,6 @@ STAFF_ROLE = 1496173614435668090    # مسؤل التكت
 TICKET_PANEL = 1585040203280818358  # روم لوحة التكت
 LOG_CHANNEL = 1585403732718256259   # روم حفظ التكتات (الترانسكربت)
 APPLY_CHANNEL = 1585181833862193172  # روم تقديم الإدارة (طلبات القبول والرفض)
-APPLY_TICKET_ROOM = 1585036012139061500  # روم فتح تكت التقديم (الرابط اللي يوصل بعد القبول)
 HIDDEN_FILE = "hidden_tickets.json"
 TICKET_CATEGORY_ID = 1585038856137343156  # كاتيجوري التذاكر
 OWNER_ROLE = 1565131318252150985
@@ -236,6 +235,7 @@ class ApplyModal(discord.ui.Modal, title="تقديم إدارة"):
         ch = i.guild.get_channel(APPLY_CHANNEL)
         fail = "ما قدرت أرسل تقديمك، بلغ الإدارة."
         if not ch:
+            print("apply: ما لقيت روم التقديمات، تأكد من APPLY_CHANNEL:", APPLY_CHANNEL)
             return await i.followup.send(fail, ephemeral=True)
         e = discord.Embed(title="📋 تقديم إدارة جديد", color=COLOR,
                           description=f"من: {i.user.mention}")
@@ -309,24 +309,6 @@ class Panel(discord.ui.View):
 
         select.callback = chosen
         self.add_item(select)
-
-class ApplyPanel(discord.ui.View):
-    """لوحة روم تكت التقديم: زر واحد، المقبول يفتح تكت مباشرة وغيره يعبي النموذج"""
-    def __init__(self, cog):
-        super().__init__(timeout=None)
-        self.cog = cog
-
-    @discord.ui.button(label="فتح تكت التقديم", emoji=SECTIONS["rank"][1],
-                       style=discord.ButtonStyle.success, custom_id="nova:apply_open")
-    async def go(self, i, button):
-        if not is_accepted(i.user.id):
-            return await i.response.send_modal(ApplyModal(self.cog))
-        await i.response.defer(ephemeral=True, thinking=False)
-        try:
-            await self.cog.open(i, "rank")
-        except discord.HTTPException as x:
-            print("ticket:", x)
-            await i.followup.send(R.TICKET_FAIL, ephemeral=True)
 
 class Confirm(discord.ui.View):
     def __init__(self, cog):
@@ -463,9 +445,8 @@ class Tickets(commands.Cog):
             e = msg.embeds[0]
             uid = int(e.footer.text.split(":")[1])
             note = "وصلت الرسالة للعضو."
-            link_room = APPLY_TICKET_ROOM or TICKET_PANEL
-            ticket_url = (f"https://discord.com/channels/{i.guild.id}/{link_room}"
-                          if link_room else None)
+            ticket_url = (f"https://discord.com/channels/{i.guild.id}/{TICKET_PANEL}"
+                          if TICKET_PANEL else None)
             try:
                 member = i.guild.get_member(uid) or await i.guild.fetch_member(uid)
                 dm_text = text
@@ -605,7 +586,7 @@ class Tickets(commands.Cog):
     # ----- الأوامر -----
     async def cog_check(self, ctx):
         # أوامر التذكرة تشتغل داخل التذاكر فقط
-        return ctx.command.name in ("panel", "panel_apply", "نقاطي") or info(ctx.channel) is not None
+        return ctx.command.name in ("panel", "نقاطي") or info(ctx.channel) is not None
 
     async def staff_only(self, ctx):
         if is_staff(ctx.author, ctx.channel):
@@ -624,22 +605,6 @@ class Tickets(commands.Cog):
         else:
             await ch.send(embed=discord.Embed(title="✦ YONAN FAMILY ・ التذاكر ✦", color=COLOR),
                           view=Panel(self))
-        await ctx.message.add_reaction("✅")
-
-    @commands.command(name="panel_apply")
-    @commands.has_permissions(administrator=True)
-    async def panel_apply(self, ctx):
-        ch = ctx.guild.get_channel(APPLY_TICKET_ROOM)
-        if not ch:
-            return await ctx.reply("آيدي روم تكت التقديم غير صحيح.")
-        pic, file = picture("apply")
-        if not file:
-            pic, file = picture("panel")
-        if file:
-            await ch.send(embed=pic, file=file, view=ApplyPanel(self))
-        else:
-            await ch.send(embed=discord.Embed(title="✦ YONAN FAMILY ・ تقديم إدارة ✦", color=COLOR),
-                          view=ApplyPanel(self))
         await ctx.message.add_reaction("✅")
 
     @commands.command(name="نقاطي", aliases=["points", "نقاط"])
@@ -723,7 +688,6 @@ class Bot(commands.Bot):
         cog = Tickets(self)
         await self.add_cog(cog)
         self.add_view(Panel(cog))
-        self.add_view(ApplyPanel(cog))
         self.add_view(Controls(cog))
         self.add_view(ApplyDecide(cog))
 
