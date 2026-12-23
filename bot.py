@@ -7,8 +7,9 @@ PREFIX = ""                 # بدون بريفكس: تكتب "حذف" مباش�
 COLOR = 0xD4AF37            # ذهبي مثل صور التكتات
 STAFF_ROLE = 1496173614435668090    # مسؤل التكت
 TICKET_PANEL = 1585040203280818358  # روم لوحة التكت
-LOG_CHANNEL = 0    # يضاف آيدي روم اللوق لاحقاً
-APPLY_CHANNEL = 1585181833862193172  # روم تقديم الإدارة
+LOG_CHANNEL = 1585403732718256259   # روم حفظ التكتات (الترانسكربت)
+APPLY_CHANNEL = 1585181833862193172  # روم تقديم الإدارة (طلبات القبول والرفض)
+APPLY_TICKET_ROOM = 1585036012139061500  # روم فتح تكت التقديم (الرابط اللي يوصل بعد القبول)
 HIDDEN_FILE = "hidden_tickets.json"
 TICKET_CATEGORY_ID = 1585038856137343156  # كاتيجوري التذاكر
 OWNER_ROLE = 1565131318252150985
@@ -18,6 +19,8 @@ COUNTER_FILE = "tickets_data.json"
 POINTS_FILE = "staff_points.json"
 ACCEPTED_FILE = "accepted_applicants.json"
 CLAIM_PREFIX = " claimed:"
+STREAM_NAME = "YONAN FAMILY"                      # النص اللي يظهر تحت اسم البوت
+STREAM_URL = "https://www.twitch.tv/yonanfamily"   # لازم رابط Twitch أو YouTube حتى تظهر الحالة البنفسجية
 
 # ========= الردود =========
 class R:
@@ -307,6 +310,24 @@ class Panel(discord.ui.View):
         select.callback = chosen
         self.add_item(select)
 
+class ApplyPanel(discord.ui.View):
+    """لوحة روم تكت التقديم: زر واحد، المقبول يفتح تكت مباشرة وغيره يعبي النموذج"""
+    def __init__(self, cog):
+        super().__init__(timeout=None)
+        self.cog = cog
+
+    @discord.ui.button(label="فتح تكت التقديم", emoji=SECTIONS["rank"][1],
+                       style=discord.ButtonStyle.success, custom_id="nova:apply_open")
+    async def go(self, i, button):
+        if not is_accepted(i.user.id):
+            return await i.response.send_modal(ApplyModal(self.cog))
+        await i.response.defer(ephemeral=True, thinking=False)
+        try:
+            await self.cog.open(i, "rank")
+        except discord.HTTPException as x:
+            print("ticket:", x)
+            await i.followup.send(R.TICKET_FAIL, ephemeral=True)
+
 class Confirm(discord.ui.View):
     def __init__(self, cog):
         super().__init__(timeout=30)
@@ -394,19 +415,17 @@ class Controls(discord.ui.View):
             pass
 
     async def options(self, i):
+        R_ = "\u200f"   # يثبت الاتجاه من اليمين لليسار حتى ما يختلط السطر
         e = discord.Embed(title="⚙️ أوامر التذكرة", color=COLOR, description=(
-            "اكتب الأمر **هنا داخل التذكرة** وابعته كرسالة عادية.\n\n"
-            "**للإدارة المسؤولة عن التذكرة**\n"
-            "➕ `add @عضو` ・ تضيف عضو للتذكرة\n"
-            "➖ `remove @عضو` ・ تطلع عضو منها\n"
-            "✏️ `name الاسم-الجديد` ・ تغير اسم التذكرة\n"
-            "🔔 `call` ・ تنادي صاحب التذكرة في الخاص\n"
-            "💬 `help` ・ رسالة ترحيب الدعم الفني\n"
-            "🗑️ `delete` ・ تحفظ نسخة وتحذف التذكرة\n\n"
-            "**للأدمن فقط**\n"
-            "🙈 `hide` ・ تخفي التذكرة\n"
-            "👁️ `unhide` ・ ترجعها"))
-        e.set_footer(text="YONAN FAMILY ・ بدل @عضو منشن الشخص نفسه")
+            f"{R_}اكتب الأمر **هنا داخل التذكرة** وابعته كرسالة عادية.\n\n"
+            f"{R_}**للإدارة المسؤولة عن التذكرة**\n"
+            f"{R_}➕ تضيف عضو للتذكرة\n`اضافة @user`\n"
+            f"{R_}➖ تطلع عضو منها\n`ازالة @user`\n"
+            f"{R_}✏️ تغير اسم التذكرة\n`name new-name`\n"
+            f"{R_}🔔 تنادي صاحب التذكرة في الخاص\n`نداء`\n"
+            f"{R_}💬 رسالة ترحيب الدعم الفني\n`مساعدة`\n"
+            f"{R_}🗑️ تحفظ نسخة وتحذف التذكرة\n`delete`"))
+        e.set_footer(text="YONAN FAMILY ・ مكان user منشن الشخص نفسه")
         await i.response.send_message(embed=e, ephemeral=True)
         await self.reset(i)
 
@@ -444,8 +463,9 @@ class Tickets(commands.Cog):
             e = msg.embeds[0]
             uid = int(e.footer.text.split(":")[1])
             note = "وصلت الرسالة للعضو."
-            ticket_url = (f"https://discord.com/channels/{i.guild.id}/{TICKET_PANEL}"
-                          if TICKET_PANEL else None)
+            link_room = APPLY_TICKET_ROOM or TICKET_PANEL
+            ticket_url = (f"https://discord.com/channels/{i.guild.id}/{link_room}"
+                          if link_room else None)
             try:
                 member = i.guild.get_member(uid) or await i.guild.fetch_member(uid)
                 dm_text = text
@@ -585,13 +605,12 @@ class Tickets(commands.Cog):
     # ----- الأوامر -----
     async def cog_check(self, ctx):
         # أوامر التذكرة تشتغل داخل التذاكر فقط
-        return ctx.command.name in ("panel", "نقاطي") or info(ctx.channel) is not None
+        return ctx.command.name in ("panel", "panel_apply", "نقاطي") or info(ctx.channel) is not None
 
     async def staff_only(self, ctx):
         if is_staff(ctx.author, ctx.channel):
             return True
-        await ctx.reply(R.NO_PERM)
-        return False
+        return False   # صامت: العضو العادي ما يطلعله رد
 
     @commands.command(name="panel")
     @commands.has_permissions(administrator=True)
@@ -605,6 +624,22 @@ class Tickets(commands.Cog):
         else:
             await ch.send(embed=discord.Embed(title="✦ YONAN FAMILY ・ التذاكر ✦", color=COLOR),
                           view=Panel(self))
+        await ctx.message.add_reaction("✅")
+
+    @commands.command(name="panel_apply")
+    @commands.has_permissions(administrator=True)
+    async def panel_apply(self, ctx):
+        ch = ctx.guild.get_channel(APPLY_TICKET_ROOM)
+        if not ch:
+            return await ctx.reply("آيدي روم تكت التقديم غير صحيح.")
+        pic, file = picture("apply")
+        if not file:
+            pic, file = picture("panel")
+        if file:
+            await ch.send(embed=pic, file=file, view=ApplyPanel(self))
+        else:
+            await ch.send(embed=discord.Embed(title="✦ YONAN FAMILY ・ تقديم إدارة ✦", color=COLOR),
+                          view=ApplyPanel(self))
         await ctx.message.add_reaction("✅")
 
     @commands.command(name="نقاطي", aliases=["points", "نقاط"])
@@ -638,21 +673,21 @@ class Tickets(commands.Cog):
             await ctx.reply(R.NO_MEMBER)
         return m
 
-    @commands.command(name="add")
+    @commands.command(name="اضافة", aliases=["add", "اضف"])
     async def add(self, ctx):
         if m := await self.member_of(ctx):
             await ctx.channel.set_permissions(m, view_channel=True, send_messages=True,
                                               read_message_history=True)
             await ctx.send(R.TICKET_ADDED.format(u=m.mention))
 
-    @commands.command(name="remove")
+    @commands.command(name="ازالة", aliases=["remove", "ازل"])
     async def remove_member(self, ctx):
         m = await self.member_of(ctx)
         if m and m.id != owner_id(ctx.channel) and m != ctx.guild.me:
             await ctx.channel.set_permissions(m, overwrite=None)
             await ctx.send(R.TICKET_REMOVED.format(u=m.mention))
 
-    @commands.command(name="call")
+    @commands.command(name="نداء", aliases=["call", "come", "نادي"])
     async def call(self, ctx, *, text=""):
         if not await self.staff_only(ctx):
             return
@@ -666,7 +701,7 @@ class Tickets(commands.Cog):
         except discord.Forbidden:
             await ctx.send(f"{m.mention} {msg}")
 
-    @commands.command(name="help")
+    @commands.command(name="مساعدة", aliases=["help"])
     async def help_reply(self, ctx):
         if (is_staff(ctx.author, ctx.channel)
                 or any(r.id == STAFF_ROLE for r in ctx.author.roles)):
@@ -674,55 +709,21 @@ class Tickets(commands.Cog):
         else:
             await ctx.reply(R.NO_PERM)
 
-    @commands.command(name="hide")
-    async def hide(self, ctx):
-        if not is_boss(ctx.author):
-            return await ctx.reply(R.NO_PERM)
-        ch, data = ctx.channel, load_hidden()
-        if str(ch.id) in data:
-            return await ctx.reply("التذكرة مخفية من قبل.")
-        saved = []
-        for target, ow in ch.overwrites.items():
-            allow, deny = ow.pair()
-            saved.append([target.id, isinstance(target, discord.Role), allow.value, deny.value])
-        data[str(ch.id)] = saved
-        save_hidden(data)
-        await ch.edit(overwrites={
-            ctx.guild.default_role: discord.PermissionOverwrite(view_channel=False),
-            ctx.guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True,
-                                                      read_message_history=True)})
-        await ctx.message.add_reaction("✅")
-
-    @commands.command(name="unhide")
-    async def unhide(self, ctx):
-        if not is_boss(ctx.author):
-            return await ctx.reply(R.NO_PERM)
-        ch, data = ctx.channel, load_hidden()
-        if str(ch.id) not in data:
-            return await ctx.reply("التذكرة مش مخفية.")
-        perms = {}
-        for tid, is_role, allow, deny in data[str(ch.id)]:
-            target = ctx.guild.get_role(tid) if is_role else ctx.guild.get_member(tid)
-            if target:
-                perms[target] = discord.PermissionOverwrite.from_pair(
-                    discord.Permissions(allow), discord.Permissions(deny))
-        await ch.edit(overwrites=perms)
-        data.pop(str(ch.id))
-        save_hidden(data)
-        await ctx.message.add_reaction("✅")
-
 # ========= تشغيل البوت =========
 class Bot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
         intents.members = True
         intents.message_content = True
-        super().__init__(command_prefix=PREFIX, intents=intents, help_command=None)
+        super().__init__(
+            command_prefix=PREFIX, intents=intents, help_command=None,
+            activity=discord.Streaming(name=STREAM_NAME, url=STREAM_URL))
 
     async def setup_hook(self):
         cog = Tickets(self)
         await self.add_cog(cog)
         self.add_view(Panel(cog))
+        self.add_view(ApplyPanel(cog))
         self.add_view(Controls(cog))
         self.add_view(ApplyDecide(cog))
 
