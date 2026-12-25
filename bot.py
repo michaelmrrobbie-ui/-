@@ -330,8 +330,6 @@ class Controls(discord.ui.View):
         self.menu = discord.ui.Select(
             custom_id="nova:menu", placeholder="⚙️ إدارة وأوامر التذكرة",
             options=[
-                discord.SelectOption(label="استلام التذكرة", value="claim", emoji="💼",
-                                     description="تولّى الرد على صاحب التذكرة"),
                 discord.SelectOption(label="أوامر التذكرة", value="options", emoji="⚙️",
                                      description="شرح كل أمر وكيف تكتبه"),
                 discord.SelectOption(label="قفل التذكرة", value="close", emoji="🔒",
@@ -341,7 +339,7 @@ class Controls(discord.ui.View):
         self.add_item(self.menu)
 
     async def chosen(self, i):
-        action = {"claim": self.claim, "options": self.options, "close": self.close}
+        action = {"options": self.options, "close": self.close}
         await action[self.menu.values[0]](i)
 
     async def reset(self, i):
@@ -358,47 +356,6 @@ class Controls(discord.ui.View):
         await self.reset(i)
         return False
 
-    async def claim(self, i):
-        await i.response.defer(ephemeral=True, thinking=True)
-        await self.reset(i)
-        async with self.cog.lock:
-            ch = i.channel
-            already = self.cog.claims.get(ch.id) or claimed_by(ch)
-            if already is not None:
-                who = ch.guild.get_member(already)
-                return await i.followup.send(
-                    f"التذكرة مستلمة بالفعل بواسطة {who.mention if who else f'<@{already}>'}.",
-                    ephemeral=True)
-            topic = ch.topic or ""
-            await ch.edit(topic=f"{topic}{CLAIM_PREFIX}{i.user.id}")
-            self.cog.claims[ch.id] = i.user.id
-            msg = await ch.fetch_message(i.message.id)
-            embeds = list(msg.embeds)
-            if embeds:
-                card = embeds[-1]
-                card.description = (card.description or "").replace(
-                    f"{CLAIM_LINE}{WAITING}", f"{CLAIM_LINE}{i.user.mention}"
-                ).replace(
-                    f"{CLAIM_LINE_F}{WAITING}", f"{CLAIM_LINE_F}{i.user.mention}"
-                ).replace(STATUS_OPEN, STATUS_CLAIMED)
-                extra = {}
-                if card.image.url:
-                    # نعيد ربط الصورة بالـ Embed حتى لا تظهر مرتين بعد التعديل
-                    name = card.image.url.split("?")[0].rsplit("/", 1)[-1]
-                    _, file = picture(os.path.splitext(name)[0])
-                    if file:
-                        card.set_image(url=f"attachment://{file.filename}")
-                        extra["attachments"] = [file]
-                await msg.edit(embeds=embeds, **extra)
-            points = add_point(i.user.id)
-        await i.followup.send(
-            f"👁️ تم اكتساب نقطة بنجاح! مجموع نقاطك: **{points}**", ephemeral=True)
-        await asyncio.sleep(5)
-        try:
-            await i.delete_original_response()
-        except discord.HTTPException:
-            pass
-
     async def options(self, i):
         R_ = "\u200f"   # يثبت الاتجاه من اليمين لليسار حتى ما يختلط السطر
         e = discord.Embed(title="⚙️ أوامر التذكرة", color=COLOR, description=(
@@ -408,8 +365,8 @@ class Controls(discord.ui.View):
             f"{R_}➖ تطلع عضو منها\n`ازالة @user`\n"
             f"{R_}✏️ تغير اسم التذكرة\n`name new-name`\n"
             f"{R_}🔔 تنادي صاحب التذكرة في الخاص\n`نداء`\n"
-            f"{R_}💬 رسالة ترحيب الدعم الفني\n`تفضل`\n"
-            f"{R_}🗑️ تحفظ نسخة وتحذف التذكرة\n`delete`"))
+            f"{R_}💬 ترحيب الدعم الفني، وتستلم التذكرة وتاخذ نقطة\n`تفضل`\n"
+            f"{R_}🗑️ تحفظ نسخة وتحذف التذكرة\n`حذف` أو `قفل`"))
         e.set_footer(text="YONAN FAMILY ・ مكان user منشن الشخص نفسه")
         await i.response.send_message(embed=e, ephemeral=True)
         await self.reset(i)
@@ -424,6 +381,40 @@ class Tickets(commands.Cog):
     def __init__(self, bot):
         self.bot, self.lock, self.closing = bot, asyncio.Lock(), set()
         self.claims = {}
+
+    async def claim_ticket(self, ch, user):
+        """يستلم التذكرة للموظف. يرجع (True, نقاطه) أو (False, آيدي المستلم الحالي)"""
+        async with self.lock:
+            already = self.claims.get(ch.id) or claimed_by(ch)
+            if already is not None:
+                return False, already
+            topic = ch.topic or ""
+            await ch.edit(topic=f"{topic}{CLAIM_PREFIX}{user.id}")
+            self.claims[ch.id] = user.id
+            card_msg = None
+            async for m in ch.history(limit=30, oldest_first=True):
+                if (m.author.id == self.bot.user.id and m.embeds
+                        and STATUS_OPEN in (m.embeds[-1].description or "")):
+                    card_msg = m
+                    break
+            if card_msg:
+                embeds = list(card_msg.embeds)
+                card = embeds[-1]
+                card.description = (card.description or "").replace(
+                    f"{CLAIM_LINE}{WAITING}", f"{CLAIM_LINE}{user.mention}"
+                ).replace(
+                    f"{CLAIM_LINE_F}{WAITING}", f"{CLAIM_LINE_F}{user.mention}"
+                ).replace(STATUS_OPEN, STATUS_CLAIMED)
+                extra = {}
+                if card.image.url:
+                    # نعيد ربط الصورة بالـ Embed حتى لا تظهر مرتين بعد التعديل
+                    name = card.image.url.split("?")[0].rsplit("/", 1)[-1]
+                    _, file = picture(os.path.splitext(name)[0])
+                    if file:
+                        card.set_image(url=f"attachment://{file.filename}")
+                        extra["attachments"] = [file]
+                await card_msg.edit(embeds=embeds, **extra)
+            return True, add_point(user.id)
 
     async def log(self, title, text, data=None):
         ch = self.bot.get_channel(LOG_CHANNEL)
@@ -618,7 +609,7 @@ class Tickets(commands.Cog):
         e.set_footer(text="YONAN FAMILY ・ نظام نقاط استلام التذاكر")
         await ctx.reply(embed=e, mention_author=False)
 
-    @commands.command(name="delete")
+    @commands.command(name="حذف", aliases=["قفل", "delete"])
     async def delete(self, ctx):
         if await self.staff_only(ctx):
             await ctx.send(R.CLOSING)
@@ -674,6 +665,11 @@ class Tickets(commands.Cog):
         if (is_staff(ctx.author, ctx.channel)
                 or any(r.id == STAFF_ROLE for r in ctx.author.roles)):
             await ctx.send(HELP_TEXT)
+            if info(ctx.channel):
+                try:
+                    await self.claim_ticket(ctx.channel, ctx.author)
+                except discord.HTTPException as x:
+                    print("claim:", x)
 
 # ========= تشغيل البوت =========
 class Bot(commands.Bot):
