@@ -10,7 +10,14 @@ TICKET_PANEL = 1585040203280818358  # روم لوحة التكت
 LOG_CHANNEL = 1585403732718256259   # روم حفظ التكتات (الترانسكربت)
 APPLY_CHANNEL = 1585417375598248026  # روم تقديم الإدارة (طلبات القبول والرفض)
 HIDDEN_FILE = "hidden_tickets.json"
-TICKET_CATEGORY_ID = 1585038856137343156  # كاتيجوري التذاكر
+TICKET_CATEGORY_ID = 1585463759168864327  # كاتيجوري الدعم الفني
+OTHER_CATEGORY_ID = 1585473288954585128   # كاتيجوري الشكوى والتقديم والتوثيق
+CATEGORY_BY_SECTION = {
+    "support": TICKET_CATEGORY_ID,
+    "person": OTHER_CATEGORY_ID,
+    "rank": OTHER_CATEGORY_ID,
+    "female": OTHER_CATEGORY_ID,
+}
 APPLY_ROLE = 1497617804277579866    # رتبة تقديم الإدارة: تتمنشن وتقبل وترفض
 VERIFY_ROLE = 1585415062015705109    # رتبة التوثيق
 COMPLAINT_ROLES = (1497835132898513036, 1495178435465707530, 1497581693266169916)  # رتب الشكوى
@@ -475,7 +482,7 @@ class Tickets(commands.Cog):
             old = discord.utils.find(lambda c: owner_id(c) == i.user.id, g.text_channels)
             if old:
                 return await i.followup.send(R.HAS_TICKET.format(c=old.mention), ephemeral=True)
-            cat = g.get_channel(TICKET_CATEGORY_ID)
+            cat = g.get_channel(CATEGORY_BY_SECTION.get(key, TICKET_CATEGORY_ID))
             if not isinstance(cat, discord.CategoryChannel):
                 return await i.followup.send("آيدي كاتيجوري التذاكر غير صحيح.", ephemeral=True)
             see = discord.PermissionOverwrite(view_channel=True, send_messages=True,
