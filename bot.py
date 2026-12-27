@@ -10,9 +10,18 @@ TICKET_PANEL = 1585040203280818358  # روم لوحة التكت
 LOG_CHANNEL = 1586812844752638092   # روم حفظ التكتات (الترانسكربت)
 APPLY_CHANNEL = 1585417375598248026  # روم تقديم الإدارة (طلبات القبول والرفض)
 HIDDEN_FILE = "hidden_tickets.json"
-TICKET_CATEGORY_ID = 1585038856137343156  # كاتيجوري التذاكر (كل الأقسام)
+TICKET_CATEGORY_ID = 1586854085112504440  # كاتيجوري التذاكر (كل الأقسام)
 APPLY_ROLE = 1497617804277579866    # رتبة تقديم الإدارة: تتمنشن وتقبل وترفض
-NOTIFY_ROLE = 1585473288954585128   # رتبة تتمنشن في كل تكت يتفتح، لكل الأقسام
+NOTIFY_ROLE_SUPPORT = 1585473288954585128    # تتمنشن في تكت الدعم الفني
+NOTIFY_ROLE_FEMALE = 1586338218796916867     # تتمنشن في تكت توثيق البنات
+NOTIFY_ROLE_RANK = 1586325994430799952      # تتمنشن في تكت تقديم الإدارة
+NOTIFY_ROLE_PERSON = 1585375842043826419     # تتمنشن في تكت الشكوى
+NOTIFY_ROLE_BY_SECTION = {
+    "support": NOTIFY_ROLE_SUPPORT,
+    "female": NOTIFY_ROLE_FEMALE,
+    "rank": NOTIFY_ROLE_RANK,
+    "person": NOTIFY_ROLE_PERSON,
+}
 VERIFY_ROLE = 1585415062015705109    # رتبة التوثيق
 COMPLAINT_ROLES = (1497835132898513036, 1495178435465707530, 1497581693266169916)  # رتب الشكوى
 COUNTER_FILE = "tickets_data.json"
@@ -647,8 +656,9 @@ class Tickets(commands.Cog):
             card.set_image(url=f"attachment://{file.filename}")
         extra = {"file": file} if file else {}
         try:
-            mention_ids = tuple(NOTIFY_ROLE if rid == STAFF_ROLE else rid for rid in role_ids(key))
-            mroles = [r for rid in mention_ids if (r := g.get_role(rid))]
+            notify_id = NOTIFY_ROLE_BY_SECTION.get(key)
+            mroles = [r for rid in ((notify_id,) if notify_id else role_ids(key))
+                     if (r := g.get_role(rid))]
             await ch.send(f"{i.user.mention} ✦ {' '.join(r.mention for r in mroles)}",
                           embed=card, view=Controls(self),
                           allowed_mentions=discord.AllowedMentions(users=True, roles=True),
