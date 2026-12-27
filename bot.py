@@ -1,13 +1,13 @@
-import asyncio, io, json, os, re
+import asyncio, io, json, os, re, time, typing
 import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 
 # ========= الإعدادات =========
 PREFIX = ""                 # بدون بريفكس: تكتب "حذف" مباشرة
 COLOR = 0xD4AF37            # ذهبي مثل صور التكتات
 STAFF_ROLE = 1585330836809457706    # رتبة الدعم الفني
 TICKET_PANEL = 1585040203280818358  # روم لوحة التكت
-LOG_CHANNEL = 1585403732718256259   # روم حفظ التكتات (الترانسكربت)
+LOG_CHANNEL = 1586812844752638092   # روم حفظ التكتات (الترانسكربت)
 APPLY_CHANNEL = 1585417375598248026  # روم تقديم الإدارة (طلبات القبول والرفض)
 HIDDEN_FILE = "hidden_tickets.json"
 TICKET_CATEGORY_ID = 1585463759168864327  # كاتيجوري الدعم الفني
@@ -24,6 +24,8 @@ COMPLAINT_ROLES = (1497835132898513036, 1495178435465707530, 1497581693266169916
 COUNTER_FILE = "tickets_data.json"
 POINTS_FILE = "staff_points.json"
 ACCEPTED_FILE = "accepted_applicants.json"
+REJECTED_FILE = "rejected_applicants.json"
+REAPPLY_DAYS = 3
 CLAIM_PREFIX = " claimed:"
 STREAM_NAME = "YONAN FAMILY"                      # النص اللي يظهر تحت اسم البوت
 STREAM_URL = "https://www.twitch.tv/yonanfamily"   # لازم رابط Twitch أو YouTube حتى تظهر الحالة البنفسجية
@@ -161,6 +163,29 @@ def mark_accepted(user_id):
 def is_accepted(user_id):
     return str(user_id) in load_accepted()
 
+def load_rejected():
+    try:
+        with open(REJECTED_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return {}
+
+def mark_rejected(user_id):
+    data = load_rejected()
+    data[str(user_id)] = time.time()
+    tmp = REJECTED_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, REJECTED_FILE)
+
+def reapply_wait(user_id):
+    """ثواني متبقية قبل ما يقدر يتقدم من جديد، أو 0 لو خلصت المهلة"""
+    ts = load_rejected().get(str(user_id))
+    if not ts:
+        return 0
+    left = REAPPLY_DAYS * 86400 - (time.time() - ts)
+    return max(0, left)
+
 def claimed_by(ch):
     match = re.search(r"claimed:(\d+)", getattr(ch, "topic", None) or "")
     return int(match.group(1)) if match else None
@@ -239,27 +264,38 @@ class ApplyModal(discord.ui.Modal, title="تقديم إدارة"):
 
     async def on_submit(self, i):
         await i.response.defer(ephemeral=True)
-        ch = i.guild.get_channel(APPLY_CHANNEL)
-        fail = "ما قدرت أرسل تقديمك، بلغ الإدارة."
-        if not ch:
+        answers = [("الاسم", self.name.value), ("العمر", self.age.value),
+                   ("البلد", self.country.value), ("السبب", self.why.value),
+                   ("التواجد", self.time.value)]
+        try:
+            ticket = await self.cog.open(i, "rank", answers)
+        except discord.HTTPException as x:
+            print("ticket:", x)
+            return await i.followup.send(R.TICKET_FAIL, ephemeral=True)
+        if not ticket:
+            return   # عنده تذكرة مفتوحة أصلًا، cog.open رد عليه بنفسه
+        try:
+            await ticket.send(
+                "**الرجاء الانتظار** حتى تتم مراجعة تقديمك من الإدارة."
+                "<a:2366loadingpixel:1453064043475501279>")
+        except discord.HTTPException:
+            pass
+        review_ch = i.guild.get_channel(APPLY_CHANNEL)
+        if not review_ch:
             print("apply: ما لقيت روم التقديمات، تأكد من APPLY_CHANNEL:", APPLY_CHANNEL)
-            return await i.followup.send(fail, ephemeral=True)
+            return
         e = discord.Embed(title="📋 تقديم إدارة جديد", color=COLOR,
-                          description=f"من: {i.user.mention}")
-        for label, box in (("الاسم", self.name), ("العمر", self.age), ("البلد", self.country),
-                           ("السبب", self.why), ("التواجد", self.time)):
-            e.add_field(name=label, value=box.value, inline=False)
+                          description=f"من: {i.user.mention}\nالتذكرة: {ticket.mention}")
+        for label, value in answers:
+            e.add_field(name=label, value=value, inline=False)
         e.set_footer(text=f"id:{i.user.id}")
         try:
             pings = " ".join(f"<@&{r}>" for r in role_ids("rank"))
-            await ch.send(content=f"{pings} تقديم إدارة جديد 📋", embed=e,
-                          view=ApplyDecide(self.cog),
-                          allowed_mentions=discord.AllowedMentions(roles=True))
+            await review_ch.send(content=f"{pings} تقديم إدارة جديد 📋", embed=e,
+                                 view=ApplyDecide(self.cog),
+                                 allowed_mentions=discord.AllowedMentions(roles=True))
         except discord.HTTPException as x:
             print("apply:", x)
-            return await i.followup.send(fail, ephemeral=True)
-        await i.followup.send("✅ تم إرسال تقديمك، الرجاء الانتظار حتى ترد الإدارة ⏳",
-                              ephemeral=True)
 
 class ApplyView(discord.ui.View):
     def __init__(self, cog, timeout=None):
@@ -304,6 +340,13 @@ class Panel(discord.ui.View):
             key = select.values[0]
             if key == "rank":
                 if not is_accepted(i.user.id):
+                    wait = reapply_wait(i.user.id)
+                    if wait:
+                        d, h = int(wait // 86400), int(wait % 86400 // 3600)
+                        await i.response.send_message(
+                            f"رفض تقديمك من قبل، تقدر تعيد التقديم بعد {d} يوم و{h} ساعة.",
+                            ephemeral=True)
+                        return await i.message.edit(view=Panel(cog))
                     await i.response.send_modal(ApplyModal(cog))
                     return await i.message.edit(view=Panel(cog))
             if key == "person":
@@ -371,7 +414,7 @@ class Controls(discord.ui.View):
             f"{R_}➕ تضيف عضو للتذكرة\n`اضافة @user`\n"
             f"{R_}➖ تطلع عضو منها\n`ازالة @user`\n"
             f"{R_}✏️ تغير اسم التذكرة\n`name new-name`\n"
-            f"{R_}🔔 تنادي صاحب التذكرة في الخاص\n`نداء`\n"
+            f"{R_}🔔 تنادي صاحب التذكرة، أو شخص معين وسبب\n`تعال @شخص السبب`\n"
             f"{R_}💬 ترحيب الدعم الفني، وتستلم التذكرة وتاخذ نقطة\n`تفضل`\n"
             f"{R_}🗑️ تحفظ نسخة وتحذف التذكرة\n`حذف` أو `قفل`"))
         e.set_footer(text="YONAN FAMILY ・ مكان user منشن الشخص نفسه")
@@ -384,10 +427,61 @@ class Controls(discord.ui.View):
         await self.reset(i)
 
 # ========= نظام التذاكر =========
+REMIND_AFTER = 3 * 3600   # ساعات السكوت قبل ما نذكّر صاحب التذكرة
+CLOSE_AFTER = REMIND_AFTER + 2 * 3600   # + ساعتين إضافيتين قبل القفل التلقائي
+
 class Tickets(commands.Cog):
     def __init__(self, bot):
         self.bot, self.lock, self.closing = bot, asyncio.Lock(), set()
         self.claims = {}
+        self.last_activity = {}   # channel id -> آخر وقت كتب فيه صاحب التذكرة
+        self.reminded = set()     # تذاكر اتذكّر صاحبها ولسه ما رد
+
+    async def cog_load(self):
+        self.watch_tickets.start()
+
+    def cog_unload(self):
+        self.watch_tickets.cancel()
+
+    @commands.Cog.listener()
+    async def on_message(self, message):
+        if message.author.bot or not info(message.channel):
+            return
+        if message.author.id == owner_id(message.channel):
+            self.last_activity[message.channel.id] = time.time()
+            self.reminded.discard(message.channel.id)
+
+    @tasks.loop(minutes=5)
+    async def watch_tickets(self):
+        now = time.time()
+        for cid, last in list(self.last_activity.items()):
+            ch = self.bot.get_channel(cid)
+            if not ch:
+                self.last_activity.pop(cid, None)
+                self.reminded.discard(cid)
+                continue
+            elapsed = now - last
+            if cid not in self.reminded and elapsed >= REMIND_AFTER:
+                uid = owner_id(ch)
+                try:
+                    await ch.send(
+                        f"<@{uid}> ⏳ ما وصلنا رد منك من 3 ساعات، كمل كلامك، "
+                        "وإلا التذكرة بتنقفل تلقائيًا خلال ساعتين.",
+                        allowed_mentions=discord.AllowedMentions(users=True))
+                except discord.HTTPException:
+                    pass
+                self.reminded.add(cid)
+            elif cid in self.reminded and elapsed >= CLOSE_AFTER:
+                self.last_activity.pop(cid, None)
+                self.reminded.discard(cid)
+                try:
+                    await self.close(ch, self.bot.user)
+                except discord.HTTPException:
+                    pass
+
+    @watch_tickets.before_loop
+    async def before_watch(self):
+        await self.bot.wait_until_ready()
 
     async def claim_ticket(self, ch, user):
         """يستلم التذكرة للموظف. يرجع (True, نقاطه) أو (False, آيدي المستلم الحالي)"""
@@ -438,6 +532,22 @@ class Tickets(commands.Cog):
             print("log:", x)
             return False
 
+    async def _auto_close_rejected(self, ch, delay=300):
+        await asyncio.sleep(delay)
+        if ch.id in self.closing:
+            return
+        self.closing.add(ch.id)
+        self.last_activity.pop(ch.id, None)
+        self.reminded.discard(ch.id)
+        try:
+            uid = owner_id(ch)
+            await self.log("تقديم مرفوض ・ حذف تلقائي", f"{ch.name}\nصاحبها: <@{uid}>")
+            await ch.delete()
+        except discord.HTTPException:
+            pass
+        finally:
+            self.closing.discard(ch.id)
+
     async def decide(self, i, message_id, text, result):
         async with self.lock:
             msg = await i.channel.fetch_message(message_id)
@@ -445,32 +555,41 @@ class Tickets(commands.Cog):
                 return await i.followup.send("التقديم انتهى من قبل.", ephemeral=True)
             e = msg.embeds[0]
             uid = int(e.footer.text.split(":")[1])
-            note = "وصلت الرسالة للعضو."
-            ticket_url = (f"https://discord.com/channels/{i.guild.id}/{TICKET_PANEL}"
-                          if TICKET_PANEL else None)
-            try:
-                member = i.guild.get_member(uid) or await i.guild.fetch_member(uid)
-                dm_text = text
-                if result == "✅ تم القبول" and ticket_url:
-                    dm_text += f"\n\n🎫 **رابط فتح تكت التقديم:**\n{ticket_url}\n\nاضغط الرابط وافتح تكت التقديم؛ بما إنك مقبول مش حتحتاج تعبي البيانات من جديد."
-                elif result == "✅ تم القبول":
-                    dm_text += "\n\n🎫 بنوصلك رابط تكت التقديم أول ما نجهزوا روم التكت."
-                await member.send(dm_text)
-            except discord.HTTPException:
-                note = "⚠️ الخاص مقفول أو العضو غير متاح؛ تم إرسال رابط التكت في روم التقديمات."
-                if result == "✅ تم القبول":
-                    apply_ch = i.guild.get_channel(APPLY_CHANNEL)
-                    if apply_ch:
-                        try:
-                            fallback = (f"هذا رابط فتح تكت التقديم: {ticket_url}" if ticket_url
-                                        else "بنوصلك رابط التكت بعد تجهيز الروم.")
-                            await apply_ch.send(
-                                f"<@{uid}> تم قبولك! {fallback}",
-                                allowed_mentions=discord.AllowedMentions(users=True))
-                        except discord.HTTPException:
-                            pass
+            target = discord.utils.find(
+                lambda c: owner_id(c) == uid and info(c) and info(c)[2] == "rank",
+                i.guild.text_channels)
+            if target and result == "✅ تم القبول":
+                try:
+                    member = i.guild.get_member(uid) or await i.guild.fetch_member(uid)
+                    await target.set_permissions(
+                        member, overwrite=discord.PermissionOverwrite(
+                            view_channel=True, send_messages=True,
+                            read_message_history=True, attach_files=True))
+                except (discord.HTTPException, discord.NotFound):
+                    pass
+            if target:
+                note = "تم إرسال النتيجة في تذكرة التقديم."
+                try:
+                    await target.send(f"<@{uid}> {text}",
+                                      allowed_mentions=discord.AllowedMentions(users=True))
+                except discord.HTTPException:
+                    note = "⚠️ ما قدرت أرسل النتيجة داخل التذكرة."
+                else:
+                    if result != "✅ تم القبول":
+                        asyncio.create_task(self._auto_close_rejected(target))
+            else:
+                note = "⚠️ ما لقيت تذكرة التقديم؛ تم إشعاره في روم التقديمات."
+                apply_ch = i.guild.get_channel(APPLY_CHANNEL)
+                if apply_ch:
+                    try:
+                        await apply_ch.send(f"<@{uid}> {text}",
+                                            allowed_mentions=discord.AllowedMentions(users=True))
+                    except discord.HTTPException:
+                        pass
             if result == "✅ تم القبول":
                 mark_accepted(uid)
+            else:
+                mark_rejected(uid)
             e.add_field(name="النتيجة", value=f"{result} بواسطة {i.user.mention}", inline=False)
             await msg.edit(embed=e, view=None)
         await i.followup.send(note, ephemeral=True)
@@ -487,8 +606,12 @@ class Tickets(commands.Cog):
                 return await i.followup.send("آيدي كاتيجوري التذاكر غير صحيح.", ephemeral=True)
             see = discord.PermissionOverwrite(view_channel=True, send_messages=True,
                                               read_message_history=True, attach_files=True)
+            pending = key == "rank" and not is_accepted(i.user.id)
+            applicant_perms = discord.PermissionOverwrite(
+                view_channel=True, send_messages=False,
+                read_message_history=True, attach_files=False) if pending else see
             perms = {g.default_role: discord.PermissionOverwrite(view_channel=False),
-                     i.user: see, g.me: see}
+                     i.user: applicant_perms, g.me: see}
             if g.owner:
                 perms[g.owner] = see
             roles = [r for rid in role_ids(key) if (r := g.get_role(rid))]
@@ -532,6 +655,7 @@ class Tickets(commands.Cog):
                           embed=card, view=Controls(self),
                           allowed_mentions=discord.AllowedMentions(users=True, roles=True),
                           **extra)
+            self.last_activity[ch.id] = time.time()
         except discord.HTTPException:
             try:
                 await ch.delete(reason="فشل إرسال لوحة التذكرة")
@@ -545,11 +669,14 @@ class Tickets(commands.Cog):
             await msg.delete()
         except discord.HTTPException:
             pass
+        return ch
 
     async def close(self, ch, by):
         if not info(ch) or ch.id in self.closing:
             return
         self.closing.add(ch.id)
+        self.last_activity.pop(ch.id, None)
+        self.reminded.discard(ch.id)
         try:
             await asyncio.sleep(5)
             lines = []
@@ -653,19 +780,21 @@ class Tickets(commands.Cog):
             await ctx.channel.set_permissions(m, overwrite=None)
             await ctx.send(R.TICKET_REMOVED.format(u=m.mention))
 
-    @commands.command(name="نداء", aliases=["call", "come", "نادي"])
-    async def call(self, ctx, *, text=""):
+    @commands.command(name="تعال", aliases=["نداء", "call", "come", "نادي"])
+    async def call(self, ctx, member: typing.Optional[discord.Member] = None, *, text=""):
         if not await self.staff_only(ctx):
             return
-        m = ctx.guild.get_member(owner_id(ctx.channel))
+        m = member or ctx.guild.get_member(owner_id(ctx.channel))
         if not m:
             return await ctx.reply(R.TICKET_OWNER_LEFT)
+        reason = f"\n**السبب:** {text}" if text else ""
+        await ctx.send(f"{m.mention} 🔔 {R.CALL.format(u=m.mention)}{reason}",
+                       allowed_mentions=discord.AllowedMentions(users=True))
         msg = f"🔔 {text or R.CALL.format(u=m.mention)}\n{ctx.channel.mention}"
         try:
             await m.send(msg)
-            await ctx.reply(R.CALL_SENT)
         except discord.Forbidden:
-            await ctx.send(f"{m.mention} {msg}")
+            pass
 
     @commands.command(name="تفضل", aliases=["مساعدة", "help"])
     async def help_reply(self, ctx):
