@@ -12,6 +12,7 @@ APPLY_CHANNEL = 1585417375598248026  # روم تقديم الإدارة (طلب�
 HIDDEN_FILE = "hidden_tickets.json"
 TICKET_CATEGORY_ID = 1585038856137343156  # كاتيجوري التذاكر (كل الأقسام)
 APPLY_ROLE = 1497617804277579866    # رتبة تقديم الإدارة: تتمنشن وتقبل وترفض
+NOTIFY_ROLE = 1585473288954585128   # رتبة تتمنشن في كل تكت يتفتح، لكل الأقسام
 VERIFY_ROLE = 1585415062015705109    # رتبة التوثيق
 COMPLAINT_ROLES = (1497835132898513036, 1495178435465707530, 1497581693266169916)  # رتب الشكوى
 COUNTER_FILE = "tickets_data.json"
@@ -269,8 +270,10 @@ class ApplyModal(discord.ui.Modal, title="تقديم إدارة"):
             return   # عنده تذكرة مفتوحة أصلًا، cog.open رد عليه بنفسه
         try:
             await ticket.send(
-                "**الرجاء الانتظار** حتى تتم مراجعة تقديمك من الإدارة."
-                "<a:2366loadingpixel:1453064043475501279>")
+                "__**الرجاء الانتظار** حتى تتم مراجعة تقديمك من الإدارة "
+                "<a:2366loadingpixel:1586843433903853769>__\n"
+                f"__{i.user.mention}__",
+                allowed_mentions=discord.AllowedMentions(users=True))
         except discord.HTTPException:
             pass
         review_ch = i.guild.get_channel(APPLY_CHANNEL)
@@ -644,7 +647,9 @@ class Tickets(commands.Cog):
             card.set_image(url=f"attachment://{file.filename}")
         extra = {"file": file} if file else {}
         try:
-            await ch.send(f"{i.user.mention} ✦ {' '.join(r.mention for r in roles)}",
+            mention_ids = tuple(NOTIFY_ROLE if rid == STAFF_ROLE else rid for rid in role_ids(key))
+            mroles = [r for rid in mention_ids if (r := g.get_role(rid))]
+            await ch.send(f"{i.user.mention} ✦ {' '.join(r.mention for r in mroles)}",
                           embed=card, view=Controls(self),
                           allowed_mentions=discord.AllowedMentions(users=True, roles=True),
                           **extra)
