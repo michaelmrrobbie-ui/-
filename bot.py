@@ -65,9 +65,9 @@ PANEL_DESC = {
 }
 SECTION_ROLES = {
     "female": (VERIFY_ROLE,),
-    "support": (STAFF_ROLE,),
-    "person": COMPLAINT_ROLES,
-    "rank": (APPLY_ROLE,),
+    "support": (STAFF_ROLE, NOTIFY_ROLE_SUPPORT),
+    "person": (*COMPLAINT_ROLES, NOTIFY_ROLE_SUPPORT),
+    "rank": (APPLY_ROLE, NOTIFY_ROLE_RANK),
 }
 
 HELP_TEXT = ("__تفضل معك الدعم الفني لعائلة يونان كيف نقدر نساعدك؟"
